@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+config.json
+*.sqlite3
+venv/
+build/
+*.w4ve
+
+# Datos, no software, y por eso no viajan con el codigo:
+#   emote-gif-local/  los emotes de UNA comunidad, y casi todos son de terceros
+#                     (Twitch, 7TV). Publicarlos seria redistribuirlos.
+#   media-samples/    imagenes que la gente mando en un chat. Sirven para probar
+#                     el render a mano y no son nuestras para publicarlas.
+# Las carpetas siguen en su sitio; simplemente no estan versionadas.
+emote-gif-local/
+media-samples/

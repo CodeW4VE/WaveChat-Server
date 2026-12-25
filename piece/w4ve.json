@@ -1,0 +1,673 @@
+{
+  "schema": 1,
+  "id": "wavechat-server",
+  "name": "WaveChat server",
+  "version": "1.1.0",
+  "side": "server",
+  "pairing": {
+    "audience": "wavechat",
+    "enabled_setting": "native_chat",
+    "url_setting": "public_url",
+    "consumer_config": "w4ve/service/wavechat/native.json",
+    "issuer_config": "config/wavechat/w4ve-identity.json",
+    "resources": [
+      {
+        "id": "channel:general",
+        "name": "General",
+        "operations": [
+          "chat.read",
+          "chat.publish",
+          "chat.edit",
+          "chat.delete",
+          "chat.react"
+        ]
+      }
+    ]
+  },
+  "summary": "The server half of WaveChat: images in chat, uploads from the game, private messages, emotes and optional music, with Discord as a guest rather than the centre.",
+  "guide": [
+    "Next: w4ve run. After startup, w4ve status shows what still needs attention. W4VE prepares local files; public DNS and the web-server certificate belong to your hosting setup."
+  ],
+  "settings": [
+    {
+      "name": "native_chat",
+      "type": "bool",
+      "default": true,
+      "title": "Enable native community chat",
+      "prompt_help": "Replies and reactions need the WaveChat client mod.",
+      "help": "Connect this server to the community chat, with replies, reactions and edits. W4VE handles the connection. Players need the WaveChat mod for these controls."
+    },
+    {
+      "name": "capture_game_chat",
+      "type": "bool",
+      "default": false,
+      "title": "Capture public Minecraft chat",
+      "prompt_help": "Only for servers without the WaveChat mod.",
+      "help": "Only for servers without the WaveChat mod: with native community chat on, the mod already shares chat and this would send every message twice. Private messages and commands are never captured.",
+      "unless": "native_chat"
+    },
+    {
+      "name": "capture_channel",
+      "type": "choice",
+      "options": [
+        "general"
+      ],
+      "default": "general",
+      "when": "capture_game_chat",
+      "title": "WaveChat community channel for Minecraft chat",
+      "prompt_help": "A WaveChat community channel, not a Discord channel.",
+      "help": "General is shared between your Minecraft servers inside WaveChat. This is not a Discord channel; choose the Discord bridge channel separately below."
+    },
+    {
+      "name": "require_link",
+      "type": "bool",
+      "default": false,
+      "title": "Require Discord linking before playing",
+      "prompt_help": "Off by default; require /link in Discord to play.",
+      "help": "Off by default. When enabled, unlinked players are disconnected with a code and instructions for /link in your Discord. Requires native community chat and the Discord bot."
+    },
+    {
+      "name": "link_discord_url",
+      "type": "text",
+      "required": false,
+      "default": "",
+      "when": "require_link",
+      "title": "Discord invite for players who must link",
+      "prompt_help": "Invite shown to players who need to link their account.",
+      "help": "Optional invite URL shown with the link code, for example https://discord.gg/your-community."
+    },
+    {
+      "name": "public_url",
+      "type": "url",
+      "required": true,
+      "title": "Public address",
+      "prompt_help": "Where players and your other servers reach this chat.",
+      "help": "Where your players' clients reach this. It needs a DNS record pointing at this machine and a certificate. Everything else can be changed later; this one has to be right.",
+      "example": "https://chat.example.com"
+    },
+    {
+      "name": "require_whitelist",
+      "type": "bool",
+      "default": true,
+      "title": "Only whitelisted players",
+      "prompt_help": "Limit uploads to whitelisted or connected players.",
+      "help": "Keep uploads limited to real Minecraft accounts on this server's whitelist. Connected players verified by your paired server are also allowed. Off allows any real Minecraft account to upload."
+    },
+    {
+      "name": "whitelist_path",
+      "type": "path",
+      "default": "auto",
+      "title": "Where the whitelist is",
+      "prompt_help": "auto finds the whitelist in your Minecraft folder.",
+      "help": "auto finds the whitelist in your Minecraft folder. Only change this if your whitelist is elsewhere; relative paths start at the server folder."
+    },
+    {
+      "name": "upload_secret",
+      "type": "secret",
+      "required": false,
+      "title": "Shared secret with your Minecraft server",
+      "prompt_help": "Legacy setups only; leave empty for paired servers.",
+      "help": "Optional upload verification for older setups. New paired servers do not need this. Leave it empty unless you already use the same secret in config/wavechat/upload-secret.txt."
+    },
+    {
+      "name": "uploads",
+      "type": "bool",
+      "default": true,
+      "title": "Let players send images",
+      "prompt_help": "Let players paste images and share screenshots.",
+      "help": "Ctrl+V, drag and drop, and the screenshot panel. Turning this off leaves images coming FROM Discord working."
+    },
+    {
+      "name": "dms",
+      "type": "bool",
+      "default": true,
+      "title": "Private messages",
+      "prompt_help": "Private messages follow players between your servers.",
+      "help": "A UUID inbox that follows players between servers, with offline delivery. The database holds the text of those messages: treat it as private data in your backups."
+    },
+    {
+      "name": "music",
+      "type": "bool",
+      "default": true,
+      "title": "Music jams",
+      "prompt_help": "On by default; costs almost nothing here.",
+      "help": "Listening together: who is playing what, at which second, in which room. Each player fetches the song on their own computer, so this machine only passes a few bytes around and keeps no songs."
+    },
+    {
+      "name": "music_cache",
+      "type": "bool",
+      "default": false,
+      "title": "Keep songs on this server",
+      "prompt_help": "Off by default; needs ffmpeg, yt-dlp and disk space.",
+      "help": "A fallback for players whose computer cannot fetch a song: they get it from here instead. It is the most expensive part of WaveChat to keep alive (yt-dlp and ffmpeg on this machine, a cache measured in gigabytes), and jams work without it."
+    },
+    {
+      "name": "translation",
+      "type": "bool",
+      "default": false,
+      "title": "Translation",
+      "prompt_help": "Local Argos translation; first start downloads 300 MB.",
+      "help": "Players can translate chat between Spanish, English and Portuguese, on this machine with Argos: no paid service, and no message leaves the machine. The first start downloads about 300 MB of language models."
+    },
+    {
+      "name": "media_keep_days",
+      "type": "int",
+      "default": 7,
+      "title": "How long images are kept",
+      "prompt_help": "Delete shared images after this many days.",
+      "help": "Images sent in chat are deleted after this many days. Seven is enough for a chat and small enough that the disk never becomes a problem."
+    },
+    {
+      "name": "chat_keep_days",
+      "type": "int",
+      "default": 90,
+      "title": "How long chat is kept",
+      "prompt_help": "Forget chat older than this many days; 0 keeps it all.",
+      "help": "Every line said in game and on Discord, with its edits and reactions, is kept this many days and then forgotten, once a day. Ninety days covers any conversation people come back to, and keeps the database small on a small machine. 0 keeps everything forever."
+    },
+    {
+      "name": "discord_token",
+      "type": "secret",
+      "title": "Discord bot token",
+      "prompt_help": "Bot token, @file or $VARIABLE; empty disables Discord.",
+      "help": "Optional. Paste the bot token, @file, or $VARIABLE (quote it in shell commands). Without it Discord stays off. Get it at discord.com/developers/applications, Bot tab, Reset Token; enable Message Content Intent.",
+      "required": false
+    },
+    {
+      "name": "discord_guild",
+      "type": "text",
+      "required": false,
+      "discover": "discord.guild",
+      "when": "discord_token",
+      "title": "Your Discord server",
+      "prompt_help": "Pick a Discord server, or keep automatic selection.",
+      "help": "Optional override. Emotes use the bridge channel's server automatically, or the only server the bot belongs to. W4VE lists servers by name if you want to choose another."
+    },
+    {
+      "name": "discord_channel",
+      "type": "text",
+      "discover": "discord.channel",
+      "when": "discord_token",
+      "title": "The chat channel",
+      "prompt_help": "Discord channel that mirrors the Minecraft chat.",
+      "help": "The channel that mirrors the in-game chat. Picked by name from the ones the bot can see."
+    },
+    {
+      "name": "discord_media_roles",
+      "type": "list",
+      "required": false,
+      "discover": "discord.role",
+      "when": "discord_token",
+      "title": "Who can send images into the game",
+      "prompt_help": "Empty lets Discord attachment permissions decide.",
+      "help": "Roles allowed to put images and GIFs in front of everybody in Minecraft. Leave it empty and Discord decides: whoever may attach files in the chat channel can send them."
+    },
+    {
+      "name": "python_bin",
+      "type": "path",
+      "default": "python3",
+      "title": "Which Python runs it",
+      "prompt_help": "W4VE can prepare the Python environment for you.",
+      "help": "Start with python3. W4VE offers to prepare a separate Python environment with the hub's dependencies and saves its interpreter here."
+    }
+  ],
+  "components": [
+    {
+      "kind": "asset",
+      "file": "service/hub/__init__.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/main.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/skinbust.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/avatars.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/config.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/upload.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/vouch.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/music.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/dm_store.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/core_store.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/authority_client.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/native.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/game_capture.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/core_api.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/emotes.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/retention.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/bridge.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/catchup.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/discord_extras.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/discord_avatars.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/link_api.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/link_commands.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/community_api.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/presence.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/discord_text.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/translate.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/translate_engines.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/discord_directory.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
+      "file": "service/hub/guardian.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "service",
+      "name": "wavechat-hub",
+      "command": [
+        "${setting:python_bin}",
+        "-m",
+        "uvicorn",
+        "hub.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8792"
+      ],
+      "cwd": "w4ve/service/wavechat",
+      "restart": "on-failure",
+      "w4ve_api": "identity",
+      "w4ve_events": "chat",
+      "w4ve_events_when": "capture_game_chat",
+      "env_when": {
+        "W4VE_CAPTURE_CHANNEL": "capture_game_chat"
+      },
+      "diagnostic": {
+        "python_module": "hub.game_capture",
+        "args": [
+          "doctor"
+        ],
+        "when_env": "W4VE_CAPTURE_GAME_CHAT"
+      },
+      "python": {
+        "requires": [
+          "fastapi",
+          "uvicorn",
+          "httpx",
+          "pillow",
+          "python-multipart"
+        ],
+        "optional": [
+          "discord.py"
+        ],
+        "extras": {
+          "discord": {
+            "when": "discord_token",
+            "requires": [
+              "discord.py"
+            ]
+          },
+          "music": {
+            "when": "music_cache",
+            "requires": [
+              "yt-dlp"
+            ]
+          },
+          "translation": {
+            "when": "translation",
+            "requires": [
+              "argostranslate"
+            ]
+          }
+        }
+      },
+      "health": {
+        "http": "http://127.0.0.1:8792/ready",
+        "every": 30
+      },
+      "reload": "hot",
+      "env": {
+        "W4VE_SERVER_ROOT": "../../..",
+        "W4VE_DATA_DIR": "../../storage/wavechat"
+      }
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-api",
+      "path": "/v1/api/",
+      "proxy": "127.0.0.1:8792",
+      "max_body": "8m",
+      "why": "everything the client asks for: uploads, private messages, music"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-native-chat",
+      "path": "/v2/chat/",
+      "proxy": "127.0.0.1:8792",
+      "max_body": "16k",
+      "why": "native messages authenticated and authorized by W4VE"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-account-links",
+      "path": "/v2/link/",
+      "proxy": "127.0.0.1:8792",
+      "max_body": "4k",
+      "why": "players linking their Minecraft and Discord accounts with a code"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-community",
+      "path": "/v2/community/",
+      "proxy": "127.0.0.1:8792",
+      "max_body": "1k",
+      "why": "other servers joining with a code (w4ve join), and the servers' names"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-hello",
+      "path": "/hello",
+      "exact": true,
+      "proxy": "127.0.0.1:8792",
+      "why": "how a client finds out this server has WaveChat behind it"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-avatars",
+      "path": "/v1/avatars/",
+      "proxy": "127.0.0.1:8792",
+      "cache": "short",
+      "why": "the bust beside each player's message in Discord, drawn from their skin"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-discord-avatars",
+      "path": "/v1/discord-avatars/",
+      "proxy": "127.0.0.1:8792",
+      "cache": "short",
+      "why": "the Discord picture beside a [dc] line in the game, only for people whose lines reached it"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-media",
+      "path": "/v1/media/",
+      "proxy": "127.0.0.1:8792",
+      "cache": "immutable",
+      "why": "images in chat, addressed by hash so they never change (through the hub, which checks the name)"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-music",
+      "path": "/v1/music/",
+      "proxy": "127.0.0.1:8792",
+      "cache": "immutable",
+      "why": "songs kept for players who cannot fetch them, only when music_cache is on"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-emotes",
+      "path": "/v1/emotes/",
+      "proxy": "127.0.0.1:8792",
+      "cache": "short",
+      "why": "the emote manifest and its images"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-downloads",
+      "path": "/dl/",
+      "proxy": "127.0.0.1:8792",
+      "cache": "short",
+      "why": "the client jar and the version index beside it"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-client-index",
+      "path": "/dl/latest.json",
+      "exact": true,
+      "proxy": "127.0.0.1:8792",
+      "cache": "short",
+      "why": "the client index with this hub's own address in it, which only the hub knows"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-translate",
+      "path": "/v2/translate",
+      "exact": true,
+      "proxy": "127.0.0.1:8792",
+      "max_body": "12k",
+      "why": "translating one chat line for a player who asked, when the operator turned translation on"
+    },
+    {
+      "kind": "storage",
+      "name": "wavechat-media",
+      "dir": "w4ve/storage/wavechat/media",
+      "quota": "1G",
+      "keep": "7d",
+      "by": "mtime",
+      "why": "images sent in chat"
+    },
+    {
+      "kind": "storage",
+      "name": "wavechat-music",
+      "dir": "w4ve/storage/wavechat/music",
+      "quota": "2G",
+      "by": "atime",
+      "why": "the audio cache: by atime, so a song played every day survives"
+    },
+    {
+      "kind": "storage",
+      "name": "wavechat-avatars",
+      "dir": "w4ve/storage/wavechat/avatars",
+      "quota": "64M",
+      "keep": "7d",
+      "by": "mtime",
+      "why": "the busts drawn for Discord, redrawn when a player talks again"
+    },
+    {
+      "kind": "storage",
+      "name": "wavechat-emotes",
+      "dir": "w4ve/storage/wavechat/emotes",
+      "quota": "256M",
+      "why": "the emotes of your community"
+    },
+    {
+      "kind": "timer",
+      "name": "wavechat-emotes",
+      "command": [
+        "${setting:python_bin}",
+        "-m",
+        "hub.emotes"
+      ],
+      "cwd": "w4ve/service/wavechat",
+      "every": "5m",
+      "why": "publish emotes added to your Discord, without updating a jar",
+      "env": {
+        "W4VE_SERVER_ROOT": "../../..",
+        "W4VE_DATA_DIR": "../../storage/wavechat"
+      }
+    },
+    {
+      "kind": "timer",
+      "name": "wavechat-chat-retention",
+      "command": [
+        "${setting:python_bin}",
+        "-m",
+        "hub.retention"
+      ],
+      "cwd": "w4ve/service/wavechat",
+      "every": "24h",
+      "why": "forget chat older than chat_keep_days, so the database does not grow forever",
+      "env": {
+        "W4VE_SERVER_ROOT": "../../..",
+        "W4VE_DATA_DIR": "../../storage/wavechat"
+      }
+    }
+  ],
+  "i18n": {
+    "es": {
+      "Enable native community chat": "Chat nativo de la comunidad",
+      "Replies and reactions need the WaveChat client mod.": "Las respuestas y reacciones necesitan el mod de WaveChat en el cliente.",
+      "Capture public Minecraft chat": "Capturar el chat público de Minecraft",
+      "Only for servers without the WaveChat mod.": "Solo para servers sin el mod de WaveChat.",
+      "WaveChat community channel for Minecraft chat": "Canal de la comunidad para el chat de Minecraft",
+      "A WaveChat community channel, not a Discord channel.": "Un canal de la comunidad WaveChat, no un canal de Discord.",
+      "Require Discord linking before playing": "Exigir vincular Discord antes de jugar",
+      "Off by default; require /link in Discord to play.": "Apagado por defecto; pide /link en Discord para jugar.",
+      "Discord invite for players who must link": "Invitación de Discord para quien tenga que vincular",
+      "Invite shown to players who need to link their account.": "La invitación que ven los jugadores que tienen que vincular su cuenta.",
+      "Public address": "Dirección pública",
+      "Where players and your other servers reach this chat.": "Donde los jugadores y tus otros servers encuentran este chat.",
+      "Only whitelisted players": "Solo jugadores de la whitelist",
+      "Limit uploads to whitelisted or connected players.": "Solo la whitelist o quien esté conectado puede subir imágenes.",
+      "Where the whitelist is": "Dónde está la whitelist",
+      "auto finds the whitelist in your Minecraft folder.": "auto la busca en la carpeta de tu Minecraft.",
+      "Shared secret with your Minecraft server": "Secreto compartido con tu server de Minecraft",
+      "Legacy setups only; leave empty for paired servers.": "Solo para montajes viejos; déjalo vacío si el server está enlazado.",
+      "Let players send images": "Dejar que los jugadores manden imágenes",
+      "Let players paste images and share screenshots.": "Que puedan pegar imágenes y compartir capturas.",
+      "Private messages": "Mensajes privados",
+      "Private messages follow players between your servers.": "Los mensajes privados siguen al jugador entre tus servers.",
+      "Music": "Música",
+      "Off by default; needs ffmpeg, yt-dlp and disk space.": "Apagado por defecto; necesita ffmpeg, yt-dlp y espacio en disco.",
+      "Translation": "Traducción",
+      "Local Argos translation; first start downloads 300 MB.": "Traducción local con Argos; la primera vez baja 300 MB.",
+      "How long images are kept": "Cuánto se guardan las imágenes",
+      "Delete shared images after this many days.": "Borra las imágenes compartidas después de tantos días.",
+      "Discord bot token": "Token del bot de Discord",
+      "Bot token, @file or $VARIABLE; empty disables Discord.": "El token, @archivo o $VARIABLE; vacío apaga Discord.",
+      "Your Discord server": "Tu server de Discord",
+      "Pick a Discord server, or keep automatic selection.": "Elige un server de Discord, o deja la selección automática.",
+      "The chat channel": "El canal del chat",
+      "Discord channel that mirrors the Minecraft chat.": "El canal de Discord que refleja el chat de Minecraft.",
+      "Who can send images into the game": "Quién puede mandar imágenes al juego",
+      "Empty lets Discord attachment permissions decide.": "Vacío: deciden los permisos de adjuntos de Discord.",
+      "Which Python runs it": "Qué Python lo corre",
+      "W4VE can prepare the Python environment for you.": "W4VE puede preparar el entorno de Python por ti."
+    }
+  }
+}
