@@ -136,11 +136,16 @@ if _whitelist_path == "auto":
 else:
     WHITELIST = under_root(_whitelist_path)
 REQUIRE_WHITELIST = flag("require_whitelist", default=True)
+# Beside the whitelist: Minecraft's own list of operators.
+OPS = WHITELIST.with_name("ops.json")
 
 MEDIA_DIR = folder("media_dir", "media_dir", DATA / "media")
 MUSIC_DIR = folder("music_dir", "music_dir", DATA / "music")
 EMOTE_DIR = folder("emote_dir", "emote_dir", DATA / "emotes")
 CLIENT_DIR = folder("client_dir", "client_dir", DATA / "client")
+
+ALBUM_DIR = folder("album_dir", "album_dir", DATA / "album")
+ALBUM_DB = DATA / "wavechat-album.sqlite3"
 
 DM_DB = Path(text("dm_db_path", "dm_db_path", str(DATA / "wavechat-dms.sqlite3")))
 MUSIC_DB = Path(text("music_db", "db", str(DATA / "music.db")))
@@ -209,6 +214,7 @@ def capabilities():
     return {
         "upload": UPLOAD_ENABLED,
         "media": bool(MEDIA_DIR),
+        "album": UPLOAD_ENABLED,
         "dm": DM_ENABLED,
         "music": MUSIC_ENABLED,
         # Said as the exception so an older client, or an older hub that never

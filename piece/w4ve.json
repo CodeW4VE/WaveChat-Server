@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "wavechat-server",
   "name": "WaveChat server",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "side": "server",
   "pairing": {
     "audience": "wavechat",
@@ -268,6 +268,12 @@
     },
     {
       "kind": "asset",
+      "file": "service/hub/album_store.py",
+      "install_dir": "w4ve/service/wavechat/hub",
+      "reload": "restart"
+    },
+    {
+      "kind": "asset",
       "file": "service/hub/core_store.py",
       "install_dir": "w4ve/service/wavechat/hub",
       "reload": "restart"
@@ -519,6 +525,14 @@
       "proxy": "127.0.0.1:8792",
       "cache": "immutable",
       "why": "images in chat, addressed by hash so they never change (through the hub, which checks the name)"
+    },
+    {
+      "kind": "http",
+      "name": "wavechat-album",
+      "path": "/v1/album/",
+      "proxy": "127.0.0.1:8792",
+      "cache": "short",
+      "why": "the server album: screenshots players chose to keep"
     },
     {
       "kind": "http",

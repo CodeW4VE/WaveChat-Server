@@ -43,7 +43,7 @@ logging.getLogger('uvicorn.access').addFilter(ReadinessAccessFilter())
 app = FastAPI(title="WaveChat hub", docs_url=None, redoc_url=None)
 STARTED = time.time()
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 
 # Everything that is not a static file lives under one prefix, so the public
 # side is one proxy line instead of the fifteen `location` blocks this needed
@@ -209,6 +209,11 @@ def _serve_from(folder, name, cache="public, max-age=31536000, immutable"):
 @app.get("/v1/media/{name}")
 def media_file(name: str):
     return _serve_from(config.MEDIA_DIR, name)
+
+
+@app.get("/v1/album/{name}")
+def album_file(name: str):
+    return _serve_from(config.ALBUM_DIR, name)
 
 
 @app.get("/v1/music/{name}")

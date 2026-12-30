@@ -35,8 +35,10 @@ from pathlib import Path
 import httpx
 from fastapi import APIRouter, Form, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.concurrency import run_in_threadpool
 
 from . import config
+from .album_store import AlbumStore
 from .dm_store import DmStore, clean_uuid
 # Importado por su nombre porque el campo del formulario tambien se llama
 # `vouch`: un modulo tapado por un parametro es un AttributeError esperando.
@@ -52,12 +54,15 @@ BOT_UUID = config.BOT_HOST
 BOT_PORT = config.BOT_PORT
 BOT_SECRET = config.BOT_SECRET
 DM_STORE = DmStore(str(config.DM_DB))
+ALBUM = AlbumStore(str(config.ALBUM_DB), str(config.ALBUM_DIR))
 
 SESSION_URL = config.SESSION_URL
 UA = config.USER_AGENT
 
 MAX_BYTES = 8 * 1024 * 1024
 IMG_MAX_DIM = 1280
+# The album keeps screenshots to look at later, not to fit in a chat line.
+ALBUM_MAX_DIM = 1920
 GIF_MAX_DIM = 480
 GIF_MAX_FRAMES = 60
 JPEG_QUALITY = 88
@@ -70,6 +75,12 @@ ANIMATED_FORMATS = ("GIF", "WEBP", "PNG")
 # suficiente para que un arrebato no llene el disco.
 RATE_PER_MINUTE = 4
 RATE_PER_DAY = 60
+ALBUM_PER_DAY = 200
+
+# Everything `action` may say past the login. An action this hub does not know
+# is refused: a newer client's "add to album" once fell through to the upload
+# and put in public chat a picture nobody had sent there.
+ACTIONS = ("", "channels", "members", "edit", "album_list", "album_add", "album_delete")
 
 # A router and not an application: this half is mounted into the one
 # process of `hub.main`, which is what makes WaveChat one thing to
@@ -78,6 +89,7 @@ app = APIRouter()
 
 # uuid -> lista de instantes (se poda sola)
 _recent: dict[str, list[float]] = {}
+_album_recent: dict[str, list[float]] = {}
 
 # Token corto de sesion: el handshake de Mojang se hace una vez, no cada poll.
 # Se pierde al reiniciar el backend y el cliente simplemente vuelve a autenticarse.
@@ -122,6 +134,28 @@ def rate_ok(uuid: str) -> bool:
     hits.append(now)
     _recent[uuid] = hits
     return True
+
+
+def album_rate_ok(uuid: str) -> bool:
+    now = time.time()
+    hits = [t for t in _album_recent.get(uuid, []) if now - t < 86400]
+    if len([t for t in hits if now - t < 60]) >= 20 or len(hits) >= ALBUM_PER_DAY:
+        return False
+    hits.append(now)
+    _album_recent[uuid] = hits
+    return True
+
+
+def operators():
+    """UUIDs of the server's operators, who may delete anybody's album pictures."""
+    try:
+        return [str(e.get("uuid", "")) for e in json.loads(config.OPS.read_text(encoding="utf-8"))]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+
+
+def album_url():
+    return config.PUBLIC_URL + "/v1/album/"
 
 
 def dm_rate_ok(uuid: str) -> bool:
@@ -420,7 +454,7 @@ def store_video(url: str):
         return None
 
 
-def normalize(data: bytes):
+def normalize(data: bytes, max_dim: int = IMG_MAX_DIM):
     """La imagen lista para mostrar, sin guardarla. Devuelve (bytes, w, h, ext).
 
     Mismos criterios que el lado de Discord: si ya viene bien no se toca (recomprimir
@@ -469,14 +503,14 @@ def normalize(data: bytes):
             blob, ext = out.getvalue(), "gif"
             w, h = frames[0].size
     else:
-        needs_resize = max(img.size) > IMG_MAX_DIM
+        needs_resize = max(img.size) > max_dim
         if not needs_resize and fmt in ("PNG", "JPEG") and len(data) <= 1536 * 1024:
             blob, ext = data, ("png" if fmt == "PNG" else "jpg")
             w, h = img.size
         else:
             im = img.convert("RGBA")
             if needs_resize:
-                im.thumbnail((IMG_MAX_DIM, IMG_MAX_DIM), Image.LANCZOS)
+                im.thumbnail((max_dim, max_dim), Image.LANCZOS)
             w, h = im.size
             has_alpha = im.getchannel("A").getextrema()[0] < 255
             png_buf = io.BytesIO()
@@ -503,6 +537,7 @@ async def upload(username: str = Form(""), serverId: str = Form(""),
                  serverName: str = Form(""), serverAddress: str = Form(""),
                  otherUuid: str = Form(""), otherName: str = Form(""),
                  vouch: str = Form(""),
+                 before: int = Form(0), photoId: int = Form(0),
                  file: UploadFile = None):
     # Sync/send usan el token efimero obtenido en dm_login. No hacen un joinServer
     # cada cuatro segundos y tampoco exponen UUIDs sin autenticar.
@@ -601,14 +636,30 @@ async def upload(username: str = Form(""), serverId: str = Form(""),
     if action == "members":
         return await member_list(name)
 
+    if action not in ACTIONS:
+        return PlainTextResponse("this server does not know how to do that", status_code=404)
+
+    if action.startswith("album_") and not config.UPLOAD_ENABLED:
+        return PlainTextResponse("this server has no album", status_code=404)
+
+    if action == "album_list":
+        photos, more = await run_in_threadpool(ALBUM.page, uuid, before, operators())
+        return JSONResponse({"base": album_url(), "photos": photos, "more": more})
+
+    if action == "album_delete":
+        outcome = await run_in_threadpool(ALBUM.delete, photoId, uuid, operators())
+        if outcome == "forbidden":
+            return PlainTextResponse("only whoever added it can delete it", status_code=403)
+        return JSONResponse({"status": outcome})
+
     if action == "edit":
-        before = " ".join((original or "").split())[:256]
+        old = " ".join((original or "").split())[:256]
         after = " ".join((replacement or "").split())[:256]
-        if not before or not after or before == after:
+        if not old or not after or old == after:
             return PlainTextResponse("edicion invalida", status_code=400)
         if not rate_ok(uuid):
             return PlainTextResponse("muchas ediciones seguidas", status_code=429)
-        return await edit_message(name, before, after)
+        return await edit_message(name, old, after)
 
     if file is None:
         return PlainTextResponse("the file is missing", status_code=400)
@@ -621,6 +672,17 @@ async def upload(username: str = Form(""), serverId: str = Form(""),
     # linea: en el chat de MC una linea es una linea, y un salto partiria el
     # mensaje en dos dejando la imagen huerfana.
     caption = " ".join((caption or "").split())[:CAPTION_MAX]
+    if action == "album_add":
+        if not album_rate_ok(uuid):
+            return PlainTextResponse("too many pictures for the album, try later", status_code=429)
+        try:
+            blob, w, h, ext = await run_in_threadpool(normalize, data, ALBUM_MAX_DIM)
+            fname = hashlib.sha256(blob).hexdigest()[:32] + "." + ext
+            row, new = await run_in_threadpool(ALBUM.add, fname, blob, w, h, uuid, name, caption)
+        except Exception as e:
+            return PlainTextResponse("could not process the image: {}".format(e), status_code=400)
+        return JSONResponse({"base": album_url(), "new": new,
+                             "photo": AlbumStore.payload(row, AlbumStore._plain(uuid))})
     discord_channel = (discordChannel or "").strip()
     if discord_channel and (not discord_channel.isdigit() or len(discord_channel) > 20):
         return PlainTextResponse("invalid Discord channel", status_code=400)
